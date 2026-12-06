@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>Pixel Cat Run</title>
+<style>
+  body { margin:0; background:#1a1a2e; display:flex; justify-content:center; align-items:center; height:100vh; font-family:monospace; }
+  canvas { border:4px solid #eee; image-rendering:pixelated; background:#16213e; }
+  #info { position:absolute; top:20px; left:20px; color:#fff; font-size:18px; }
+</style>
+</head>
+<body>
+<div id="info">Score: <span id="score">0</span> | Space/↑ 跳 | ←→ 移動</div>
+<canvas id="game" width="480" height="320"></canvas>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+
+// Pixel scale
+const SCALE = 4;
+ctx.imageSmoothingEnabled = false;
+
+// Game state
+let score = 0;
+let gameOver = false;
+let groundY = 260;
+
+// Cat
+let cat = {
+  x: 80,
+  y: groundY - 32,
+  w: 32,
+  h: 32,
+  vy: 0,
+  onGround: true,
+  frame: 0,
+  dir: 1
+};
+
+// Obstacles
+let obstacles = [];
+let spawnTimer = 0;
+
+// Input
+let keys = {};
+document.addEventListener('keydown', e => keys[e.code] = true);
+document.addEventListener('keyup', e => keys[e.code] = false);
+
+// Touch support
+let touchLeft = false, touchRight = false, touchJump = false;
+canvas.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  const x = t.clientX - rect.left;
+  if (x < canvas.width/3) touchLeft = true;
+  else if (x > canvas.width*2/3) touchRight = true;
+  else touchJump = true;
+  e.preventDefault();
+});
+canvas.addEventListener('touchend', () => {
+  touchLeft = touchRight = touchJump = false;
+});
+
+function drawPixelCat(x, y, frame) {
+  // Simple pixel cat (orange)
+  const px = (dx, dy, color) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x + dx*SCALE, y + dy*SCALE, SCALE, SCALE);
+  };
+  // Body
+  px(2,4,'#ff9f43'); px(3,4,'#ff9f43'); px(4,4,'#ff9f43');
+  px(1,5,'#ff9f43'); px(2,5,'#ff9f43'); px(3,5,'#ff9f43'); px(4,5,'#ff9f43'); px(5,5,'#ff9f43');
+  px(1,6,'#ff9f43'); px(2,6,'#ff9f43'); px(3,6,'#ff9f43'); px(4,6,'#ff9f43'); px(5,6,'#ff9f43');
+  // Head
+  px(5,2,'#ff9f43'); px(6,2,'#ff9f43');
+  px(4,3,'#ff9f43'); px(5,3,'#ff9f43'); px(6,3,'#ff9f43'); px(7,3,'#ff9f43');
+  // Eyes
+  px(5,3,'#000'); px(6,3,'#000');
+  // Ears
+  px(4,1,'#ff9f43'); px(7,1,'#ff9f43');
+  // Tail (anim)
+  if (frame % 2 === 0) px(0,5,'#ff9f43');
+  else px(0,4,'#ff9f43');
+  // Legs
+  px(2,7,'#e67e22'); px(4,7,'#e67e22');
+}
+
+function update() {
+  if (gameOver) return;
+
+  // Move
+  if (keys['ArrowLeft'] || keys['KeyA'] || touchLeft) {
+    cat.x -= 4;
+    cat.dir = -1;
+  }
+  if (keys['ArrowRight'] || keys['KeyD'] || touchRight) {
+    cat.x += 4;
+    cat.dir = 1;
+  }
+  cat.x = Math.max(0, Math.min(canvas.width - cat.w, cat.x));
+
+  // Jump
+  if ((keys['Space'] || keys['ArrowUp'] || keys['KeyW'] || touchJump) && cat.onGround) {
+    cat.vy = -12;
+    cat.onGround = false;
+  }
+
+  // Gravity
+  cat.vy += 0.6;
+  cat.y += cat.vy;
+  if (cat.y >= groundY - cat.h) {
+    cat.y = groundY - cat.h;
+    cat.vy = 0;
+    cat.onGround = true;
+  }
+
+  // Animate
+  cat.frame++;
+
+  // Spawn obstacles
+  spawnTimer++;
+  if (spawnTimer > 80) {
+    obstacles.push({
+      x: canvas.width,
+      y: groundY - 24,
+      w: 24,
+      h: 24,
+      speed: 4 + score/200
+    });
+    spawnTimer = 0;
+  }
+
+  // Update obstacles
+  for (let i = obstacles.length-1; i >= 0; i--) {
+    let o = obstacles[i];
+    o.x -= o.speed;
+    // Collision
+    if (cat.x < o.x + o.w && cat.x + cat.w > o.x &&
+        cat.y < o.y + o.h && cat.y + cat.h > o.y) {
+      gameOver = true;
+    }
+    if (o.x + o.w < 0) {
+      obstacles.splice(i, 1);
+      score += 10;
+      scoreEl.textContent = score;
+    }
+  }
+}
+
+function draw() {
+  // Clear
+  ctx.fillStyle = '#16213e';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Ground
+  ctx.fillStyle = '#0f3460';
+  ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+  // Ground pixels
+  ctx.fillStyle = '#1a4a7a';
+  for (let i = 0; i < canvas.width; i += 8) {
+    ctx.fillRect(i, groundY, 4, 4);
+  }
+
+  // Cat
+  ctx.save();
+  if (cat.dir === -1) {
+    ctx.translate(cat.x + cat.w, cat.y);
+    ctx.scale(-1, 1);
+    drawPixelCat(0, 0, cat.frame);
+  } else {
+    drawPixelCat(cat.x, cat.y, cat.frame);
+  }
+  ctx.restore();
+
+  // Obstacles (simple boxes)
+  ctx.fillStyle = '#e94560';
+  obstacles.forEach(o => {
+    ctx.fillRect(o.x, o.y, o.w, o.h);
+    // pixel border
+    ctx.fillStyle = '#ff6b81';
+    ctx.fillRect(o.x, o.y, o.w, 4);
+    ctx.fillStyle = '#e94560';
+  });
+
+  if (gameOver) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#fff';
+    ctx.font = '24px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('GAME OVER', canvas.width/2, canvas.height/2 - 20);
+    ctx.font = '16px monospace';
+    ctx.fillText('Score: ' + score, canvas.width/2, canvas.height/2 + 10);
+    ctx.fillText('Refresh to restart', canvas.width/2, canvas.height/2 + 40);
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
